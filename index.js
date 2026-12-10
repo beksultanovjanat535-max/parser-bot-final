@@ -5,7 +5,7 @@ const fs = require('fs');
 puppeteer.use(StealthPlugin());
 
 // ТВОЙ НОВЫЙ ТОКЕН
-const TOKEN = '9059031278:AAE9nYeBAVoyj7KnOQlBEfVHAr0G1hEfTRc';
+const TOKEN = process.env.TOKEN;
 
 const bot = new TelegramBot(TOKEN, {
     polling: true,
