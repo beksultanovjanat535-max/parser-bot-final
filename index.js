@@ -4,16 +4,17 @@ const StealthPlugin = require('puppeteer-extra-plugin-stealth');
 const fs = require('fs');
 puppeteer.use(StealthPlugin());
 
-// ТВОЙ НОВЫЙ ТОКЕН
-const TOKEN = process.env.TOKEN;
+// Токен берется из переменных окружения (Railway)
+const TOKEN = process.env.TOKEN; 
 
 const bot = new TelegramBot(TOKEN, {
     polling: true,
     request: { agentOptions: { keepAlive: true, family: 4 } }
 });
 
-console.log("Бот запущен и ждет сообщений...");
+console.log("Бот с кнопками запущен и ждет сообщений...");
 
+// Функция для парсинга (осталась без изменений)
 async function parseWebsite(chatId, url) {
     bot.sendMessage(chatId, `Начинаю парсинг:\n${url}\nПодожди 15-20 секунд...`);
     
@@ -26,51 +27,33 @@ async function parseWebsite(chatId, url) {
         let results = [];
         let csvHeader = "";
 
-        // --- ЛОГИКА ВЫБОРА САЙТА ---
-
         if (url.includes('arashantransfer.com')) {
-            console.log("Распознан сайт транспорта. Собираю таблицу...");
             results = await page.evaluate(() => {
                 const rows = document.querySelectorAll('table tr');
                 const data = [];
                 for (let i = 1; i < rows.length; i++) {
                     const cells = rows[i].querySelectorAll('td');
                     if (cells.length >= 4) {
-                        data.push({
-                            type: cells[0].innerText.trim(),
-                            price: cells[1].innerText.trim(),
-                            time: cells[2].innerText.trim(),
-                            from: cells[3].innerText.trim()
-                        });
+                        data.push({ type: cells[0].innerText.trim(), price: cells[1].innerText.trim(), time: cells[2].innerText.trim(), from: cells[3].innerText.trim() });
                     }
                 }
                 return data;
             });
             csvHeader = "Тип;Цена;Время;Откуда\n";
-
         } else if (url.includes('cbr.ru')) {
-            console.log("Распознан сайт ЦБ РФ. Собираю курсы валют...");
-            // На сайте ЦБ курс валют обычно в таблице с классом 'data'
             results = await page.evaluate(() => {
                 const rows = document.querySelectorAll('table tr');
                 const data = [];
                 for (let i = 1; i < rows.length; i++) {
                     const cells = rows[i].querySelectorAll('td');
-                    // В таблице ЦБ обычно: Цифр. код, Букв. код, Единиц, Валюта, Курс
                     if (cells.length >= 5) {
-                        data.push({
-                            code: cells[1].innerText.trim(),
-                            name: cells[3].innerText.trim(),
-                            rate: cells[4].innerText.trim()
-                        });
+                        data.push({ code: cells[1].innerText.trim(), name: cells[3].innerText.trim(), rate: cells[4].innerText.trim() });
                     }
                 }
                 return data;
             });
             csvHeader = "Код;Валюта;Курс\n";
-
         } else {
-            console.log("Неизвестный сайт. Собираю весь текст...");
             results = await page.evaluate(() => {
                 const text = document.body.innerText;
                 const lines = text.split('\n').filter(l => l.trim().length > 5);
@@ -86,7 +69,6 @@ async function parseWebsite(chatId, url) {
             return;
         }
 
-        // Формируем CSV
         let csvContent = "";
         if (url.includes('arashantransfer.com')) {
             csvContent = results.map(r => `${r.type};${r.price};${r.time};${r.from}`).join('\n');
@@ -107,15 +89,36 @@ async function parseWebsite(chatId, url) {
     }
 }
 
-// Обработка команды /start
+// --- НОВЫЙ БЛОК С КНОПКАМИ ---
+
+// Команда /start
 bot.onText(/\/start/, (msg) => {
-    bot.sendMessage(msg.chat.id, "Привет! Отправь мне ссылку на страницу с транспортом (arashantransfer) или курсами валют (cbr.ru), и я спаршу данные.");
+    const chatId = msg.chat.id;
+    const options = {
+        reply_markup: {
+            keyboard: [
+                [{ text: "🚌 Транспорт (Бишкек-Каракол)" }, { text: "💵 Курсы валют (ЦБ РФ)" }],
+                [{ text: "❓ Помощь" }]
+            ],
+            resize_keyboard: true // Делает кнопки аккуратными
+        }
+    };
+    bot.sendMessage(chatId, "Привет! Я бот-парсер. Выбери, какие данные ты хочешь собрать:", options);
 });
 
-// Обработка ссылок
+// Обработка нажатий на кнопки
 bot.on('message', (msg) => {
+    const chatId = msg.chat.id;
     const text = msg.text;
-    if (text && text.startsWith('http')) {
-        parseWebsite(msg.chat.id, text);
+
+    if (text === "🚌 Транспорт (Бишкек-Каракол)") {
+        parseWebsite(chatId, 'https://arashantransfer.com/ru/guide/bishkek-karakol-marshrutka/');
+    } else if (text === "💵 Курсы валют (ЦБ РФ)") {
+        parseWebsite(chatId, 'https://www.cbr.ru/currency_base/daily/');
+    } else if (text === "❓ Помощь") {
+        bot.sendMessage(chatId, "Этот бот создан для сбора данных с сайтов.\n\nНажми на кнопку, чтобы получить готовый Excel-файл.\n\nЕсли нужен парсинг другого сайта — напиши мне!");
+    } else if (text && text.startsWith('http')) {
+        // Если клиент просто прислал ссылку
+        parseWebsite(chatId, text);
     }
 });
