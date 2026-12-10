@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мой Парсер</title>
+    <!-- Подключаем SDK Telegram, чтобы приложение "поняло", что оно внутри Телеграма -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #17212b; /* Темная тема Telegram */
+            color: white;
+            text-align: center;
+            padding: 20px;
+        }
+        .button {
+            background-color: #2ea6ff;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 10px;
+            margin-top: 20px;
+            width: 100%;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <h1>Привет! 👋</h1>
+    <p>Это мое первое Mini App. Выбери, что будем парсить:</p>
+    
+    <button class="button" onclick="sendData('transport')">🚌 Собрать транспорт</button>
+    <button class="button" onclick="sendData('currency')">💵 Собрать курсы валют</button>
+
+    <script>
+        // Инициализируем приложение
+        const tg = window.Telegram.WebApp;
+        tg.ready(); // Говорим Телеграму, что мы готовы
+
+        // Функция, которая отправляет данные обратно в бота
+        function sendData(action) {
+            tg.sendData(action); // Отправляем "transport" или "currency"
+            tg.close(); // Закрываем окно после нажатия
+        }
+    </script>
+</body>
+</html>
