@@ -5,22 +5,20 @@ const fs = require('fs');
 const express = require('express');
 puppeteer.use(StealthPlugin());
 
-// Токен и ссылка на приложение берутся из настроек Render
 const TOKEN = process.env.TOKEN; 
-const WEBAPP_URL = process.env.WEBAPP_URL || "https://ВАШ_ДОМЕН.onrender.com"; 
+const WEBAPP_URL = process.env.WEBAPP_URL; 
 
-// --- 1. ЗАПУСК ВЕБ-СЕРВЕРА (для Render и Mini App) ---
+// --- 1. ВЕБ-СЕРВЕР ---
 const app = express();
-// Render сам выдает порт через переменную PORT. Мы слушаем 0.0.0.0, чтобы Render его видел.
 const port = process.env.PORT || 3000;
 
-app.use(express.static(__dirname)); // Раздаем index.html
+app.use(express.static(__dirname)); 
 
 app.listen(port, '0.0.0.0', () => {
     console.log(`Веб-сервер запущен на порту ${port}`);
 });
 
-// --- 2. ЛОГИКА БОТА ---
+// --- 2. БОТ ---
 const bot = new TelegramBot(TOKEN, {
     polling: true,
     request: { agentOptions: { keepAlive: true, family: 4 } }
@@ -35,7 +33,14 @@ async function parseWebsite(chatId, url) {
     try {
         const browser = await puppeteer.launch({ 
             headless: "new",
-            args: ['--no-sandbox', '--disable-setuid-sandbox'] // Важно для работы на серверах
+            args: [
+                '--no-sandbox', 
+                '--disable-setuid-sandbox',
+                '--disable-dev-shm-usage',
+                '--single-process',
+                '--no-zygote',
+                '--disable-gpu'
+            ] 
         }); 
         const page = await browser.newPage();
         await page.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
@@ -119,18 +124,23 @@ bot.onText(/\/start/, (msg) => {
     bot.sendMessage(chatId, "Привет! Нажми на кнопку ниже, чтобы открыть мое приложение:", options);
 });
 
-// Обработка данных из Mini App
+// ВАЖНО: Обработка данных из Mini App (с логированием)
 bot.on('web_app_data', async (msg) => {
+    console.log("ПОЛУЧЕНЫ ДАННЫЕ ИЗ MINI APP:", msg.web_app_data.data); // Это покажет в логах, что кнопка нажата
+    
     const chatId = msg.chat.id;
     const data = msg.web_app_data.data;
+
     if (data === 'transport') {
         parseWebsite(chatId, 'https://arashantransfer.com/ru/guide/bishkek-karakol-marshrutka/');
     } else if (data === 'currency') {
         parseWebsite(chatId, 'https://www.cbr.ru/currency_base/daily/');
+    } else {
+        bot.sendMessage(chatId, "Неизвестная команда.");
     }
 });
 
-// Обработка ссылок
+// Обработка текстовых ссылок
 bot.on('message', (msg) => {
     const text = msg.text;
     if (text && text.startsWith('http')) {
