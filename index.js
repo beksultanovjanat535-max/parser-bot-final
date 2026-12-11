@@ -10,23 +10,46 @@ const WEBAPP_URL = process.env.WEBAPP_URL;
 
 // --- 1. ВЕБ-СЕРВЕР ---
 const app = express();
-const port = process.env.PORT || 3000;
-
+app.use(express.json()); // Важно для Webhook
 app.use(express.static(__dirname)); 
 
-app.listen(port, '0.0.0.0', () => {
-    console.log(`Веб-сервер запущен на порту ${port}`);
-});
+const port = process.env.PORT || 3000;
 
-// --- 2. БОТ ---
-const bot = new TelegramBot(TOKEN, {
-    polling: true,
+// --- 2. БОТ (БЕЗ POLLING, С WEBHOOK) ---
+const bot = new TelegramBot(TOKEN, { 
+    // polling: true, // МЫ УБРАЛИ ЭТО, ЧТОБЫ НЕ БЫЛО КОНФЛИКТА 409
     request: { agentOptions: { keepAlive: true, family: 4 } }
 });
 
-console.log("Бот с Mini App запущен и ждет сообщений...");
+// Подключаем Webhook к нашему express-серверу
+app.post(`/bot${TOKEN}`, (req, res) => {
+    bot.processUpdate(req.body);
+    res.sendStatus(200);
+});
 
-// Функция парсинга (осталась без изменений)
+// Запускаем сервер
+app.listen(port, '0.0.0.0', () => {
+    console.log(`Веб-сервер запущен на порту ${port}`);
+    
+    // Регистрируем Webhook в Telegram (используем URL, который дает Render)
+    const webhookUrl = process.env.RENDER_EXTERNAL_URL 
+        ? `${process.env.RENDER_EXTERNAL_URL}/bot${TOKEN}` 
+        : null;
+
+    if (webhookUrl) {
+        bot.setWebHook(webhookUrl).then(() => {
+            console.log(`✅ Вебхук успешно установлен на ${webhookUrl}`);
+        }).catch(err => {
+            console.error("❌ Ошибка установки вебхука:", err.message);
+        });
+    } else {
+        console.log("⚠️ RENDER_EXTERNAL_URL не найден. Вебхук не установлен.");
+    }
+});
+
+console.log("Бот с Mini App запущен в режиме Webhook...");
+
+// --- 3. ЛОГИКА ПАРСИНГА ---
 async function parseWebsite(chatId, url) {
     bot.sendMessage(chatId, `Начинаю парсинг:\n${url}\nПодожди 15-20 секунд...`);
     
@@ -111,7 +134,7 @@ async function parseWebsite(chatId, url) {
     }
 }
 
-// --- 3. ОБРАБОТКА КОМАНД ---
+// --- 4. ОБРАБОТКА КОМАНД ---
 bot.onText(/\/start/, (msg) => {
     const chatId = msg.chat.id;
     const options = {
@@ -124,9 +147,9 @@ bot.onText(/\/start/, (msg) => {
     bot.sendMessage(chatId, "Привет! Нажми на кнопку ниже, чтобы открыть мое приложение:", options);
 });
 
-// ВАЖНО: Обработка данных из Mini App (с логированием)
+// Обработка данных из Mini App
 bot.on('web_app_data', async (msg) => {
-    console.log("ПОЛУЧЕНЫ ДАННЫЕ ИЗ MINI APP:", msg.web_app_data.data); // Это покажет в логах, что кнопка нажата
+    console.log("ПОЛУЧЕНЫ ДАННЫЕ ИЗ MINI APP:", msg.web_app_data.data); 
     
     const chatId = msg.chat.id;
     const data = msg.web_app_data.data;
