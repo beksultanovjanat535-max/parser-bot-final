@@ -2,24 +2,41 @@ const TelegramBot = require('node-telegram-bot-api');
 const puppeteer = require('puppeteer-extra');
 const StealthPlugin = require('puppeteer-extra-plugin-stealth');
 const fs = require('fs');
+const express = require('express');
 puppeteer.use(StealthPlugin());
 
-// Токен берется из переменных окружения (Railway)
+// Токен и ссылка на приложение берутся из настроек Render
 const TOKEN = process.env.TOKEN; 
+const WEBAPP_URL = process.env.WEBAPP_URL || "https://ВАШ_ДОМЕН.onrender.com"; 
 
+// --- 1. ЗАПУСК ВЕБ-СЕРВЕРА (для Render и Mini App) ---
+const app = express();
+// Render сам выдает порт через переменную PORT. Мы слушаем 0.0.0.0, чтобы Render его видел.
+const port = process.env.PORT || 3000;
+
+app.use(express.static(__dirname)); // Раздаем index.html
+
+app.listen(port, '0.0.0.0', () => {
+    console.log(`Веб-сервер запущен на порту ${port}`);
+});
+
+// --- 2. ЛОГИКА БОТА ---
 const bot = new TelegramBot(TOKEN, {
     polling: true,
     request: { agentOptions: { keepAlive: true, family: 4 } }
 });
 
-console.log("Бот с кнопками запущен и ждет сообщений...");
+console.log("Бот с Mini App запущен и ждет сообщений...");
 
-// Функция для парсинга (осталась без изменений)
+// Функция парсинга (осталась без изменений)
 async function parseWebsite(chatId, url) {
     bot.sendMessage(chatId, `Начинаю парсинг:\n${url}\nПодожди 15-20 секунд...`);
     
     try {
-        const browser = await puppeteer.launch({ headless: true }); 
+        const browser = await puppeteer.launch({ 
+            headless: "new",
+            args: ['--no-sandbox', '--disable-setuid-sandbox'] // Важно для работы на серверах
+        }); 
         const page = await browser.newPage();
         await page.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
         await new Promise(r => setTimeout(r, 3000));
@@ -84,41 +101,39 @@ async function parseWebsite(chatId, url) {
         fs.unlinkSync(fileName);
 
     } catch (error) {
-        console.error("Ошибка:", error.message);
+        console.error("Ошибка парсинга:", error.message);
         bot.sendMessage(chatId, `Ошибка: ${error.message}`);
     }
 }
 
-// --- НОВЫЙ БЛОК С КНОПКАМИ ---
-
-// Команда /start
+// --- 3. ОБРАБОТКА КОМАНД ---
 bot.onText(/\/start/, (msg) => {
     const chatId = msg.chat.id;
     const options = {
         reply_markup: {
-            keyboard: [
-                [{ text: "🚌 Транспорт (Бишкек-Каракол)" }, { text: "💵 Курсы валют (ЦБ РФ)" }],
-                [{ text: "❓ Помощь" }]
-            ],
-            resize_keyboard: true // Делает кнопки аккуратными
+            inline_keyboard: [
+                [{ text: "🚀 Открыть Mini App", web_app: { url: WEBAPP_URL } }]
+            ]
         }
     };
-    bot.sendMessage(chatId, "Привет! Я бот-парсер. Выбери, какие данные ты хочешь собрать:", options);
+    bot.sendMessage(chatId, "Привет! Нажми на кнопку ниже, чтобы открыть мое приложение:", options);
 });
 
-// Обработка нажатий на кнопки
-bot.on('message', (msg) => {
+// Обработка данных из Mini App
+bot.on('web_app_data', async (msg) => {
     const chatId = msg.chat.id;
-    const text = msg.text;
-
-    if (text === "🚌 Транспорт (Бишкек-Каракол)") {
+    const data = msg.web_app_data.data;
+    if (data === 'transport') {
         parseWebsite(chatId, 'https://arashantransfer.com/ru/guide/bishkek-karakol-marshrutka/');
-    } else if (text === "💵 Курсы валют (ЦБ РФ)") {
+    } else if (data === 'currency') {
         parseWebsite(chatId, 'https://www.cbr.ru/currency_base/daily/');
-    } else if (text === "❓ Помощь") {
-        bot.sendMessage(chatId, "Этот бот создан для сбора данных с сайтов.\n\nНажми на кнопку, чтобы получить готовый Excel-файл.\n\nЕсли нужен парсинг другого сайта — напиши мне!");
-    } else if (text && text.startsWith('http')) {
-        // Если клиент просто прислал ссылку
-        parseWebsite(chatId, text);
+    }
+});
+
+// Обработка ссылок
+bot.on('message', (msg) => {
+    const text = msg.text;
+    if (text && text.startsWith('http')) {
+        parseWebsite(msg.chat.id, text);
     }
 });
